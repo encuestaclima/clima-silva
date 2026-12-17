@@ -107,7 +107,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--canvas);color:var(--ink);font:450 16px/1.58 Montserrat,system-ui,sans-serif}
-button,textarea{font:inherit}button{cursor:pointer}[hidden]{display:none!important}
+button,textarea,input{font:inherit}button{cursor:pointer}[hidden]{display:none!important}
 :focus-visible{outline:3px solid var(--terra);outline-offset:4px}
 .wrap{width:min(1120px,calc(100% - 56px));margin-inline:auto}
 header{border-bottom:1px solid var(--line)}
@@ -160,6 +160,10 @@ legend{padding:0;float:left;width:100%;font-weight:630;line-height:1.4;margin-bo
 .action:disabled{opacity:.6;cursor:wait}
 .error{color:var(--terra);font-weight:670;margin:10px 0 0;font-size:.88rem}.error:empty{margin:0}
 .open-question{display:block;font-weight:650;margin-top:16px}
+.text-input{display:block;width:100%;margin-top:10px;padding:10px 12px;border:1px solid #a6a097;border-radius:11px;background:var(--paper);color:var(--ink)}
+.text-input:disabled{opacity:.55}
+.check{display:flex;align-items:center;gap:9px;margin-top:14px;cursor:pointer}
+.check input{width:16px;height:16px;margin:0;accent-color:var(--charcoal)}
 textarea{display:block;width:100%;margin-top:7px;min-height:91px;padding:10px;border:1px solid #a6a097;border-radius:11px;resize:vertical;background:var(--paper);color:var(--ink)}
 @media(max-width:800px){.wrap{width:calc(100% - 28px)}.layout{grid-template-columns:1fr;gap:12px;margin-top:12px}aside{position:static;display:grid;gap:8px}.art{width:min(100%,235px)}.layout:not([data-screen="0"]):not([data-screen="done"]) .art{display:none}.tracker{margin-top:0;padding:10px 12px}nav{display:flex;flex-wrap:wrap;gap:2px;margin-top:7px}nav button{padding:4px 6px}.card{padding:18px}.scale-list{grid-template-columns:repeat(3,minmax(0,1fr))}.choices{gap:5px}}
 @media(max-width:500px){.masthead{min-height:56px}.brand{font-size:20px}.choice span{min-height:44px}}
@@ -216,10 +220,11 @@ const form = document.querySelector('form');
 const nav = document.querySelector('nav');
 const done = document.getElementById('done');
 const layout = document.querySelector('.layout');
-const scenes = [0, 1, 2, 3, 1, 3, 0, 2];
+const scenes = [0, 2, 1, 2, 3, 1, 3, 0, 2];
 const progress = document.querySelector('progress');
 const count = document.getElementById('count');
-const titles = ['Bienvenida', ...survey.sections.map(([name]) => name), 'Preguntas abiertas'];
+const AREA_INDEX = 1;
+const titles = ['Bienvenida', 'Tu área', ...survey.sections.map(([name]) => name), 'Preguntas abiertas'];
 const last = titles.length - 1;
 const panels = [];
 const links = [];
@@ -233,7 +238,7 @@ function add(parent, tag, copy, className) {
 }
 
 function updateProgress() {
-  const answered = form.querySelectorAll('input:checked').length;
+  const answered = form.querySelectorAll('input[type="radio"]:checked').length;
   progress.value = answered;
   count.textContent = answered + ' de 24 respondidas';
 }
@@ -254,10 +259,25 @@ function show(index, moveFocus = true) {
   }
 }
 
+function areaMissing(panel) {
+  const field = panel.querySelector('#area');
+  if (!field) return false;
+  return !panel.querySelector('#area-skip').checked && !field.value.trim();
+}
+
+function incomplete(panel) {
+  return areaMissing(panel) || [...panel.querySelectorAll('fieldset')].some(group => !group.querySelector('input:checked'));
+}
+
 function validate(panel) {
+  const error = panel.querySelector('.error');
+  if (areaMissing(panel)) {
+    error.textContent = 'Escribe tu área o marca «Prefiero no responder».';
+    panel.querySelector('#area').focus();
+    return false;
+  }
   const missing = [...panel.querySelectorAll('fieldset')].find(group => !group.querySelector('input:checked'));
   if (!missing) return true;
-  const error = panel.querySelector('.error');
   error.textContent = 'Selecciona una opción en cada afirmación. Puedes elegir «No aplica».';
   missing.querySelector('input').focus();
   return false;
@@ -294,6 +314,29 @@ titles.forEach((title, index) => {
   if (index === 0) {
     survey.intro.forEach(copy => add(panel, 'p', copy, 'welcome-copy'));
     add(panel, 'p', 'Marca una opción por afirmación. Las dos preguntas abiertas son opcionales.', 'muted');
+  } else if (index === AREA_INDEX) {
+    add(panel, 'p', 'Responde de forma general (por ejemplo, el área o equipo), sin incluir nombres de personas.', 'muted');
+    const label = add(panel, 'label', '¿En qué área o grupo de trabajo desempeñas principalmente tus funciones?', 'open-question');
+    label.htmlFor = 'area';
+    const field = add(panel, 'input', '', 'text-input');
+    field.type = 'text';
+    field.id = 'area';
+    field.name = 'area';
+    field.maxLength = 100;
+    field.placeholder = 'Escribe tu área o grupo de trabajo';
+    field.addEventListener('keydown', event => { if (event.key === 'Enter') event.preventDefault(); });
+    const check = add(panel, 'label', '', 'check');
+    const skip = add(check, 'input');
+    skip.type = 'checkbox';
+    skip.id = 'area-skip';
+    add(check, 'span', 'Prefiero no responder');
+    const sync = () => {
+      field.disabled = skip.checked;
+      if (skip.checked) field.value = '';
+      if (!areaMissing(panel)) panel.querySelector('.error').textContent = '';
+    };
+    skip.addEventListener('change', sync);
+    field.addEventListener('input', sync);
   } else if (index === last) {
     add(panel, 'p', 'Ambas respuestas son opcionales. ' + survey.privacy, 'muted');
     survey.prompts.forEach((prompt, i) => {
@@ -311,8 +354,8 @@ titles.forEach((title, index) => {
       add(entry, 'dt', value);
       add(entry, 'dd', description);
     });
-    survey.sections[index - 1][1].forEach((statement, offset) => {
-      const number = (index - 1) * 4 + offset + 1;
+    survey.sections[index - 2][1].forEach((statement, offset) => {
+      const number = (index - 2) * 4 + offset + 1;
       const group = add(panel, 'fieldset');
       add(group, 'legend', number + '. ' + statement);
       const choices = add(group, 'div', '', 'choices');
@@ -335,7 +378,7 @@ form.addEventListener('change', event => {
   if (event.target.type !== 'radio') return;
   updateProgress();
   const panel = event.target.closest('section');
-  if ([...panel.querySelectorAll('fieldset')].every(group => group.querySelector('input:checked'))) {
+  if (!incomplete(panel)) {
     panel.querySelector('.error').textContent = '';
   }
 });
@@ -355,7 +398,7 @@ function showDone(moveFocus = true) {
 form.addEventListener('submit', async event => {
   event.preventDefault();
   if (sending) return;
-  const missing = panels.findIndex(panel => [...panel.querySelectorAll('fieldset')].some(group => !group.querySelector('input:checked')));
+  const missing = panels.findIndex(panel => incomplete(panel));
   if (missing !== -1) {
     show(missing);
     validate(panels[missing]);
@@ -368,6 +411,7 @@ form.addEventListener('submit', async event => {
     return;
   }
   const answers = {};
+  answers.area = form.querySelector('#area-skip').checked ? 'Prefiero no responder' : form.querySelector('#area').value.trim();
   for (let n = 1; n <= 24; n++) {
     answers['q' + n] = form.querySelector('input[name="q' + n + '"]:checked').value;
   }
